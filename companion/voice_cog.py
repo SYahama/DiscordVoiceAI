@@ -104,7 +104,7 @@ class VoiceCompanionCog(commands.Cog, name="Voice Companion"):
 
     @app_commands.command(name="say", description="Make the bot speak a message in VC (no AI)")
     async def say(self, interaction: discord.Interaction, message: str) -> None:
-        """Speak *message* directly in VC.  No AI processing — just TTS."""
+        """Speak *message* directly in VC."""
         if interaction.guild is None:
             await interaction.response.send_message("Server only.", ephemeral=True)
             return
