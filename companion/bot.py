@@ -104,11 +104,14 @@ class CompanionBot(commands.Bot):
         if not response or not response.strip():
             return
 
+        if len(response) > 500:
+            logger.info("AI response clipped from %d to 500 chars", len(response))
+            response = response[:500].rsplit(".", 1)[0] + "."
+
         logger.info("AI: %s", response[:100])
 
         try:
             await self._tts.speak(response, vc)
-            await self._tts.wait_until_done()
         except Exception as exc:
             logger.error("TTS error: %s", exc)
 
@@ -123,11 +126,10 @@ class CompanionBot(commands.Bot):
         return guild_id in self._active_guilds
 
     async def speak_text(self, text: str, voice_client: discord.VoiceClient) -> None:
-        """Speak text directly (for /say command)."""
+        """Speak text directly (for /say and /ask commands)."""
         if self._tts is None:
             return
         await self._tts.speak(text, voice_client)
-        await self._tts.wait_until_done()
 
 
     async def on_app_command_error(
