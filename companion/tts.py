@@ -67,52 +67,132 @@ class TTSEngine:
     async def speak(self, text: str, voice_client: discord.VoiceClient) -> None:
         """Generate TTS audio and play it on the provided voice client.
 
-        Reuses the FFmpegPCMAudio play + after-callback cleanup pattern from
-        tts-bot/main.py lines 61-113.
-
-        This method returns as soon as playback begins (not when it ends).
-        The temporary MP3 file is cleaned up automatically once playback
-        finishes via the after-callback.
+        Long text is automatically split into sentence-sized chunks
+        (gTTS has a ~200 character practical limit).  Each chunk is
+        generated and played sequentially.
 
         Args:
-            text: The text to speak. Must be non-empty after stripping.
+            text: The text to speak.  Must be non-empty after stripping.
             voice_client: An active Discord voice client to play audio on.
-
-        Raises:
-            ValueError: If ``voice_client`` is None.
-            ValueError: If ``text`` is empty or whitespace-only.
-            discord.ClientException: If FFmpeg is not installed or not on PATH.
-            Exception: Propagates any error from TTS generation.
         """
         if voice_client is None:
             raise ValueError("voice_client cannot be None")
 
-        if voice_client.is_playing():
-            voice_client.stop()
+        text = text.strip()
+        if not text:
+            raise ValueError("Text cannot be empty.")
 
         self._current_voice_client = voice_client
 
-        try:
-            audio_path = await self._generate_tts(text)
-        except Exception:
-            logger.exception("Failed to generate TTS audio for text: %r", text[:80])
-            raise
+        chunks = self._chunk_text(text)
+        logger.info("Speaking %d chunk(s) (%d total chars)", len(chunks), len(text))
 
-        loop = asyncio.get_running_loop()
-        self._done_future = loop.create_future()
+        for i, chunk in enumerate(chunks):
+            if i > 0:
+                await asyncio.sleep(0.3)
 
-        try:
-            source = discord.FFmpegPCMAudio(str(audio_path))
-        except discord.ClientException:
-            logger.exception("FFmpeg is not available; ensure ffmpeg is on PATH")
-            audio_path.unlink(missing_ok=True)
-            self._done_future = None
-            raise
+            if voice_client.is_playing():
+                voice_client.stop()
 
-        def _after(error: Optional[Exception] = None) -> None:
-            self._after_playing(audio_path, error)
+            try:
+                audio_path = await self._generate_tts(chunk)
+            except Exception:
+                logger.exception("TTS generation failed for chunk %d: %r", i, chunk[:80])
+                continue
 
-        voice_client.play(source, after=_after)
+            loop = asyncio.get_running_loop()
+            self._done_future = loop.create_future()
+
+            try:
+                source = discord.FFmpegPCMAudio(str(audio_path))
+            except discord.ClientException:
+                logger.exception("FFmpeg not available")
+                audio_path.unlink(missing_ok=True)
+                self._done_future = None
+                continue
+
+            def _after(error=None, _path=audio_path):
+                self._after_playing(_path, error)
+
+            voice_client.play(source, after=_after)
+
+            try:
+                await asyncio.wait_for(
+                    asyncio.shield(self._done_future),
+                    timeout=120.0,
+                )
+            except asyncio.TimeoutError:
+                logger.warning("Playback timed out for chunk %d", i)
+                voice_client.stop()
+
+    @staticmethod
+    def _chunk_text(text: str, max_chars: int = 180) -> list[str]:
+        """Split text at sentence boundaries, keeping chunks under *max_chars*.
+
+        Sentences are detected by splitting on ``. ! ?`` followed by a space
+        or end-of-string.  If a single sentence exceeds *max_chars* it is
+        further split at comma / semicolon boundaries, or finally by words.
+        """
+        import re
+
+        sentences = re.split(r"(?<=[.!?])\s+", text)
+        chunks: list[str] = []
+        current = ""
+
+        for sentence in sentences:
+            sentence = sentence.strip()
+            if not sentence:
+                continue
+
+            if len(current) + len(sentence) + 1 <= max_chars:
+                current = (current + " " + sentence).strip() if current else sentence
+            else:
+                if current:
+                    chunks.append(current)
+                    current = ""
+                if len(sentence) > max_chars:
+                    subs = TTSEngine._split_long_sentence(sentence, max_chars)
+                    chunks.extend(subs)
+                else:
+                    current = sentence
+
+        if current:
+            chunks.append(current)
+
+        return chunks or [text[:max_chars]]
+
+    @staticmethod
+    def _split_long_sentence(sentence: str, max_chars: int) -> list[str]:
+        """Split a single overlong sentence at commas, then by word count."""
+        import re
+
+        parts = re.split(r"(?<=[,;:])\s+", sentence)
+        result: list[str] = []
+        cur = ""
+
+        for part in parts:
+            if len(cur) + len(part) + 1 <= max_chars:
+                cur = (cur + " " + part).strip() if cur else part
+            else:
+                if cur:
+                    result.append(cur)
+                if len(part) > max_chars:
+                    words = part.split()
+                    cur = ""
+                    for w in words:
+                        candidate = (cur + " " + w).strip() if cur else w
+                        if len(candidate) <= max_chars:
+                            cur = candidate
+                        else:
+                            if cur:
+                                result.append(cur)
+                            cur = w
+                else:
+                    cur = part
+
+        if cur:
+            result.append(cur)
+        return result or [sentence[:max_chars]]
 
     async def wait_until_done(self) -> asyncio.Future[None]:
         """Return a Future that resolves when the current playback finishes.
