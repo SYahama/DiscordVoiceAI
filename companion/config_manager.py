@@ -28,8 +28,13 @@ _ENV_PATH: Path = _PROJECT_ROOT / ".env"
 
 
 _DEFAULTS: dict[str, Any] = {
+    "api_provider": "deepseek",
+    "ai_model": "auto",
+    "ai_base_url": "auto",
     "deepseek_model": "deepseek-chat",
     "deepseek_base_url": "https://api.deepseek.com",
+    "openai_model": "gpt-4o",
+    "openai_base_url": "https://api.openai.com/v1",
     "stt_language": "en-US",
     "tts_lang": "en",
     "tts_slow": False,
@@ -42,17 +47,27 @@ _DEFAULTS: dict[str, Any] = {
 
 _PLACEHOLDER_TOKENS: set[str] = {
     "YOUR_BOT_TOKEN_HERE",
+    "YOUR_API_KEY_HERE",
     "YOUR_DEEPSEEK_API_KEY_HERE",
+    "YOUR_OPENAI_API_KEY_HERE",
     "your-bot-token-here",
-    "your-deepseek-api-key-here",
+    "your-api-key-here",
     "",
 }
 
 _ENV_KEY_MAP: dict[str, str] = {
     "DISCORD_TOKEN": "discord_token",
-    "DEEPSEEK_API_KEY": "deepseek_api_key",
-    "DEEPSEEK_MODEL": "deepseek_model",
-    "DEEPSEEK_BASE_URL": "deepseek_base_url",
+    "AI_API_KEY": "ai_api_key",
+    "DEEPSEEK_API_KEY": "ai_api_key",
+    "OPENAI_API_KEY": "ai_api_key",
+    "AI_PROVIDER": "api_provider",
+    "AI_MODEL": "ai_model",
+}
+
+# Provider → (default_model, default_base_url)
+_PROVIDER_CONFIG: dict[str, tuple[str, str]] = {
+    "deepseek": ("deepseek-chat", "https://api.deepseek.com"),
+    "openai": ("gpt-4o", "https://api.openai.com/v1"),
 }
 
 
@@ -161,10 +176,10 @@ class ConfigManager:
         """Raise ``ValueError`` if required tokens are missing or placeholders."""
         missing: list[str] = []
 
-        for key in ("discord_token", "deepseek_api_key"):
-            value = self._config.get(key, "")
+        for key in ("discord_token", "ai_api_key"):
+            value = self._config.get(key, "") or self._config.get("deepseek_api_key", "")
             if not value or value.strip() in _PLACEHOLDER_TOKENS:
-                missing.append(key)
+                missing.append("ai_api_key" if key == "ai_api_key" else key)
 
         if missing:
             raise ValueError(
@@ -174,6 +189,24 @@ class ConfigManager:
                 f"corresponding environment variable."
             )
 
+    @property
+    def api_provider(self) -> str:
+        """The AI provider: ``"deepseek"`` or ``"openai"``."""
+        return self._config.get("api_provider", "deepseek")
+
+    @property
+    def ai_api_key(self) -> str:
+        """The AI API key (works for both DeepSeek and OpenAI)."""
+        return (
+            self._config.get("ai_api_key", "")
+            or self._config.get("deepseek_api_key", "")
+            or self._config.get("openai_api_key", "")
+        )
+
+    @property
+    def deepseek_api_key(self) -> str:
+        """Backwards-compat alias for ``ai_api_key``."""
+        return self.ai_api_key
 
     @property
     def discord_token(self) -> str:
@@ -181,15 +214,30 @@ class ConfigManager:
         return self._config.get("discord_token", "")
 
     @property
-    def deepseek_api_key(self) -> str:
-        """The DeepSeek API key."""
-        return self._config.get("deepseek_api_key", "")
+    def ai_model(self) -> str:
+        """Resolved model name based on provider."""
+        explicit = self._config.get("ai_model", "auto")
+        if explicit and explicit != "auto":
+            return explicit
+        provider = self.api_provider
+        default_model, _ = _PROVIDER_CONFIG.get(provider, _PROVIDER_CONFIG["deepseek"])
+        return self._config.get(f"{provider}_model", default_model)
+
+    @property
+    def ai_base_url(self) -> str:
+        """Resolved base URL based on provider."""
+        explicit = self._config.get("ai_base_url", "auto")
+        if explicit and explicit != "auto":
+            return explicit
+        provider = self.api_provider
+        _, default_url = _PROVIDER_CONFIG.get(provider, _PROVIDER_CONFIG["deepseek"])
+        return self._config.get(f"{provider}_base_url", default_url)
 
     @property
     def is_configured(self) -> bool:
         """``True`` when both required tokens are set and non-placeholder."""
         token = self._config.get("discord_token", "")
-        api_key = self._config.get("deepseek_api_key", "")
+        api_key = self.ai_api_key
         return (
             bool(token)
             and token.strip() not in _PLACEHOLDER_TOKENS
@@ -197,23 +245,10 @@ class ConfigManager:
             and api_key.strip() not in _PLACEHOLDER_TOKENS
         )
 
-
     def get(self, key: str, default: Any = None) -> Any:
-        """Return the value for *key* from the merged config, or *default*.
-
-        Mirrors ``dict.get()``.  Useful when the caller wants to supply a
-        caller-specific fallback that may differ from the module-level default.
-        """
         return self._config.get(key, default)
 
-
     def __getattr__(self, name: str) -> Any:
-        """Fallback attribute lookup through the internal config dict.
-
-        Enables access like ``config.deepseek_model`` without an explicit
-        property declaration.  ``AttributeError`` is raised for unknown
-        names so that ``hasattr()`` behaves correctly.
-        """
         try:
             return self._config[name]
         except KeyError:
@@ -221,15 +256,14 @@ class ConfigManager:
                 f"'{type(self).__name__}' object has no attribute '{name}'"
             ) from None
 
-
     def __repr__(self) -> str:
         cls_name = type(self).__name__
         token = self._config.get("discord_token", "")
-        api_key = self._config.get("deepseek_api_key", "")
+        api_key = self.ai_api_key
         token_show = f"{token[:8]}...{token[-4:]}" if len(token) > 12 else "not-set"
         key_show = f"{api_key[:8]}...{api_key[-4:]}" if len(api_key) > 12 else "not-set"
         return (
             f"<{cls_name} discord_token={token_show} "
-            f"deepseek_api_key={key_show} "
+            f"api_key={key_show} provider={self.api_provider} "
             f"configured={self.is_configured}>"
         )
