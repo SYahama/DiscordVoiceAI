@@ -2,7 +2,27 @@
 
 > **A Discord bot that reads your text messages and speaks them out loud in a voice channel using AI.**
 >
-> You type. DeepSeek AI thinks. The bot speaks the answer in voice chat. That's it. No microphone needed. No complicated setup. Just text in, voice out.
+> You type. ChatGPT or DeepSeek AI thinks. The bot speaks the answer in voice chat. That's it. No microphone needed. No complicated setup. Just text in, voice out.
+
+---
+
+## Switching Between ChatGPT and DeepSeek
+
+The bot works with both. To switch, open `config.json` and change **two lines:**
+
+**Use DeepSeek (default, cheaper):**
+```json
+"api_provider": "deepseek",
+"ai_api_key": "sk-your-deepseek-key-here"
+```
+
+**Use ChatGPT / OpenAI:**
+```json
+"api_provider": "openai",
+"ai_api_key": "sk-your-openai-key-here"
+```
+
+That's it. The model and API URL are auto-detected — `gpt-4o` for OpenAI, `deepseek-chat` for DeepSeek. To override the model, add `"ai_model": "gpt-3.5-turbo"` (or any model name). Restart the bot after changing.
 
 ---
 
@@ -425,7 +445,7 @@ Loads settings from `config.json` and environment variables, with validation.
 3. Environment variables (`.env` file or system env vars)
 
 **Validation checks:**
-- Both `discord_token` and `deepseek_api_key` must be present
+- Both `discord_token` and `ai_api_key` (or `deepseek_api_key` for backwards compat) must be present and not placeholders
 - They must not be placeholder values ("YOUR_BOT_TOKEN_HERE" etc.)
 - The config file must exist and be valid JSON
 
@@ -542,30 +562,51 @@ This downloads and installs all the Python libraries the bot needs. You'll see a
 
 Your bot should now appear in your Discord server's member list (offline — that's fine, you haven't started it yet).
 
-### Step 4: Get a DeepSeek API Key
+### Step 4: Get an AI API Key
+
+The bot supports **DeepSeek** and **ChatGPT (OpenAI)**. Pick one:
+
+**Option A — DeepSeek (cheaper, default):**
 
 1. Go to [platform.deepseek.com](https://platform.deepseek.com)
-2. Sign up for an account (you'll need to add payment info, but it's pay-as-you-go)
-3. Go to the **API Keys** section
-4. Click **"Create new key"** and copy it
-5. Save this key somewhere safe
+2. Sign up, add payment info (pay-as-you-go, fractions of a cent per message)
+3. Go to **API Keys** → **Create new key** → copy it
+
+**Option B — ChatGPT / OpenAI:**
+
+1. Go to [platform.openai.com/api-keys](https://platform.openai.com/api-keys)
+2. Sign up or log in, add payment info
+3. Click **Create new secret key** → copy it
 
 ### Step 5: Configure the Bot
 
-In the `voice-companion` folder, open `config.json` in any text editor (Notepad works fine). Replace the placeholder values:
+Open `config.json` in any text editor. Replace the placeholders:
 
+**For DeepSeek (cheaper):**
 ```json
 {
     "discord_token": "PASTE_YOUR_DISCORD_TOKEN_HERE",
-    "deepseek_api_key": "PASTE_YOUR_DEEPSEEK_KEY_HERE",
-    "deepseek_model": "deepseek-chat",
+    "api_provider": "deepseek",
+    "ai_api_key": "PASTE_YOUR_DEEPSEEK_KEY_HERE",
     "tts_lang": "en",
     "cooldown_seconds": 1.0,
     "log_level": "INFO"
 }
 ```
 
-The only two fields you MUST change are `discord_token` and `deepseek_api_key`. Everything else has sensible defaults.
+**For ChatGPT / OpenAI:**
+```json
+{
+    "discord_token": "PASTE_YOUR_DISCORD_TOKEN_HERE",
+    "api_provider": "openai",
+    "ai_api_key": "PASTE_YOUR_OPENAI_KEY_HERE",
+    "tts_lang": "en",
+    "cooldown_seconds": 1.0,
+    "log_level": "INFO"
+}
+```
+
+The only fields you MUST change are `discord_token`, `api_provider`, and `ai_api_key`. The model and API URL are auto-detected from the provider — no need to set them unless you want to override.
 
 **Never share `config.json` or commit it to GitHub.** The `.gitignore` file already excludes it, but double-check before pushing anything public.
 
@@ -619,12 +660,14 @@ This is almost always an FFmpeg issue. The bot uses FFmpeg to play audio. Check:
 
 ### "Can I use this with ChatGPT instead of DeepSeek?"
 
-Yes! DeepSeek's API is compatible with OpenAI's format. In `config.json`, change:
+Yes! Set `api_provider` to `"openai"` in config.json and put your OpenAI API key in `ai_api_key`. The model and base URL are auto-detected — no need to set them manually. You can also override the model: set `ai_model` to `"gpt-4o"` or `"gpt-3.5-turbo"`.
+
 ```json
-"deepseek_base_url": "https://api.openai.com/v1",
-"deepseek_model": "gpt-4o",
+{
+    "api_provider": "openai",
+    "ai_api_key": "sk-your-openai-key-here"
+}
 ```
-And set `deepseek_api_key` to your OpenAI API key. The field names still say "deepseek" in the config, but that's just naming — the code works with any OpenAI-compatible API.
 
 ### "Can multiple servers use the bot at the same time?"
 
@@ -652,9 +695,10 @@ Edit `companion/prompts.py` and modify the `SYSTEM_PROMPT` variable. This is the
 | Setting | What it does | Recommended value |
 |---------|-------------|-------------------|
 | `discord_token` | Your bot's login password | From Discord Developer Portal |
-| `deepseek_api_key` | Your AI API password | From platform.deepseek.com |
-| `deepseek_model` | Which AI model to use | `deepseek-chat` |
-| `deepseek_base_url` | Where the AI API lives | `https://api.deepseek.com` |
+| `api_provider` | `"deepseek"` or `"openai"` | `"deepseek"` |
+| `ai_api_key` | Your AI API key (both providers) | From platform.deepseek.com or platform.openai.com |
+| `ai_model` | Model override (`"auto"` = use provider default) | `"auto"` |
+| `ai_base_url` | API URL override (`"auto"` = use provider default) | `"auto"` |
 | `tts_lang` | Language for the bot's voice | `en` for English, `es` for Spanish, etc. |
 | `tts_slow` | Slow down the voice? | `false` (normal speed) |
 | `cooldown_seconds` | Pause between responses | `1.0` (1 second feels natural) |
@@ -782,5 +826,14 @@ MIT with Strong Attribution Requirement — see the [LICENSE](LICENSE) file for 
 Copyright (c) 2026 yahama
 
 ---
+
+## Contributors
+
+- **yahama** — creator, architecture, and all code
+- **Claude (Anthropic)** — AI-assisted development, debugging, documentation, and code generation via Claude Code
+
+---
+
+*Built with Python, discord.py, Google TTS, and way too much debugging.*
 
 *Built with Python, discord.py, Google TTS, and way too much debugging.*
