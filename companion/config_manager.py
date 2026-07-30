@@ -57,9 +57,6 @@ _PLACEHOLDER_TOKENS: set[str] = {
 
 _ENV_KEY_MAP: dict[str, str] = {
     "DISCORD_TOKEN": "discord_token",
-    "AI_API_KEY": "ai_api_key",
-    "DEEPSEEK_API_KEY": "ai_api_key",
-    "OPENAI_API_KEY": "ai_api_key",
     "AI_PROVIDER": "api_provider",
     "AI_MODEL": "ai_model",
 }
@@ -196,12 +193,21 @@ class ConfigManager:
 
     @property
     def ai_api_key(self) -> str:
-        """The AI API key (works for both DeepSeek and OpenAI)."""
-        return (
+        """The AI API key (works for both DeepSeek and OpenAI).
+
+        Checks in order: ai_api_key from config, deepseek_api_key from config,
+        openai_api_key from config, then AI_API_KEY env var as last resort.
+        OPENAI_API_KEY / DEEPSEEK_API_KEY env vars are deliberately NOT used
+        to avoid conflicts with other tools (Claude Code, etc.).
+        """
+        from_file = (
             self._config.get("ai_api_key", "")
             or self._config.get("deepseek_api_key", "")
             or self._config.get("openai_api_key", "")
         )
+        if from_file and from_file.strip() not in _PLACEHOLDER_TOKENS:
+            return from_file
+        return os.getenv("AI_API_KEY", "")
 
     @property
     def deepseek_api_key(self) -> str:
