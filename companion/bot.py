@@ -44,9 +44,9 @@ class CompanionBot(commands.Bot):
 
     async def setup_hook(self) -> None:
         self._llm = LLMClient(
-            api_key=self.config.deepseek_api_key,
-            base_url=self.config.get("deepseek_base_url", "https://api.deepseek.com"),
-            model=self.config.get("deepseek_model", "deepseek-chat"),
+            api_key=self.config.ai_api_key,
+            base_url=self.config.ai_base_url,
+            model=self.config.ai_model,
         )
         self._tts = TTSEngine(
             lang=self.config.get("tts_lang", "en"),
